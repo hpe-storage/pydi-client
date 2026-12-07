@@ -78,6 +78,27 @@ result = client.similarity_search(query="Which Hercule Poirot book is the best",
 print(result)
 ```
 
+#### Example: object-scoped similarity search with SearchFilters
+
+```python
+from pydi_client import SearchFilters, SearchObjectRef
+
+result = client.similarity_search(
+    query="Which Hercule Poirot book is the best",
+    collection_name="agatha_christie_books",
+    top_k=5,
+    access_key="acesskey***",
+    secret_key="secretkey***",
+    filters=SearchFilters(
+        objects=[
+            SearchObjectRef(bucketName="books", objectKey="poirot/orient_express.pdf"),
+            SearchObjectRef(bucketName="books", objectKey="poirot/nile.pdf", versionId="v2"),
+        ]
+    ),
+)
+print(result)
+```
+
 #### Example: similarity search on a collection with a filesystem source
 
 ```python

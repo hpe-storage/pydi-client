@@ -144,6 +144,26 @@ def test_create_pipeline_schema_none_raises_client_validation_error(
         )
 
     assert exception.value.source == "client"
+    assert "schema: Field required" in str(exception.value)
+    execute_request.assert_not_called()
+
+
+def test_create_pipeline_schema_invalid_type_raises_client_validation_error(
+    mocker, mock_session, pipeline_api
+):
+    execute_request = mocker.patch("pydi_client.api.pipeline.execute_with_retry")
+
+    with pytest.raises(PipelineValidationError) as exception:
+        pipeline_api.create_pipeline(
+            name="Test Pipeline",
+            pipeline_type="custom-function",
+            model="hcg-model",
+            event_filter_object_suffix=["*.txt"],
+            event_filter_max_object_size=10485760,
+            schema=123,
+        )
+
+    assert exception.value.source == "client"
     assert "schema: Input should be a valid string" in str(exception.value)
     execute_request.assert_not_called()
 
@@ -604,6 +624,104 @@ def test_get_custom_function_pipeline_success(mocker, mock_session, pipeline_api
     assert result.prompt is None
     assert result.eventFilter["objectSuffix"] == ["*.jpeg", "*.jpg", "*.png"]
     assert result.eventFilter["maxObjectSize"] == 10485760
+
+
+@pytest.mark.parametrize("extra_kwargs", [{}, {"schema": None}])
+def test_create_status_only_custom_function_pipeline_omits_schema(
+    mocker, mock_session, pipeline_api, extra_kwargs
+):
+    """Status-only custom-function pipelines may omit schema."""
+    mock_response = HTTPXResponse(
+        status_code=HTTPStatus.OK,
+        json={
+            "success": True,
+            "message": "hcg-pipeline resource created successfully.",
+        },
+    )
+    execute_request = mocker.patch(
+        "pydi_client.api.pipeline.execute_with_retry", return_value=mock_response
+    )
+
+    result = pipeline_api.create_pipeline(
+        name="hcg-pipeline",
+        pipeline_type="custom-function",
+        model="hcg-model",
+        event_filter_object_suffix=["*.txt"],
+        event_filter_max_object_size=10485760,
+        **extra_kwargs,
+    )
+
+    assert isinstance(result, V1CreatePipelineResponse)
+    assert result.success is True
+    sent = execute_request.call_args.kwargs["json"]
+    assert sent == {
+        "name": "hcg-pipeline",
+        "type": "custom-function",
+        "model": "hcg-model",
+        "eventFilter": {"objectSuffix": ["*.txt"], "maxObjectSize": 10485760},
+    }
+    assert "schema" not in sent
+
+
+def test_admin_client_create_status_only_custom_function_pipeline(mocker, mock_session):
+    mocker.patch("pydi_client.di_client.AuthAPI.login", return_value=mock_session)
+    mock_response = HTTPXResponse(
+        status_code=HTTPStatus.OK,
+        json={"success": True, "message": "hcg-pipeline created."},
+    )
+    execute_request = mocker.patch(
+        "pydi_client.api.pipeline.execute_with_retry", return_value=mock_response
+    )
+    client = DIAdminClient(
+        uri="http://example.com", username="admin", password="password"
+    )
+
+    result = client.create_pipeline(
+        name="hcg-pipeline",
+        pipeline_type="custom-function",
+        model="hcg-model",
+        event_filter_object_suffix=["*.txt"],
+        event_filter_max_object_size=10485760,
+    )
+
+    assert result.success is True
+    assert "schema" not in execute_request.call_args.kwargs["json"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "name": "hcg-pipeline",
+            "type": "custom-function",
+            "model": "hcg-model",
+            "eventFilter": {"objectSuffix": ["*.txt"], "maxObjectSize": 10485760},
+        },
+        {
+            "name": "hcg-pipeline",
+            "type": "custom-function",
+            "model": "hcg-model",
+            "eventFilter": {"objectSuffix": ["*.txt"], "maxObjectSize": 10485760},
+            "schema": None,
+        },
+    ],
+)
+def test_get_status_only_custom_function_pipeline_without_schema(
+    mocker, mock_session, pipeline_api, payload
+):
+    """Describing a status-only custom-function pipeline succeeds when schema is absent or null."""
+    mock_response = HTTPXResponse(status_code=HTTPStatus.OK, json=payload)
+    mocker.patch(
+        "pydi_client.api.pipeline.execute_with_retry", return_value=mock_response
+    )
+
+    result = pipeline_api.get_pipeline(name="hcg-pipeline")
+
+    assert isinstance(result, V1PipelineResponse)
+    assert result.name == "hcg-pipeline"
+    assert result.type == "custom-function"
+    assert result.model == "hcg-model"
+    assert result.schema_name is None
 
 
 def test_create_nim_rag_pipeline_success(mocker, mock_session, pipeline_api):

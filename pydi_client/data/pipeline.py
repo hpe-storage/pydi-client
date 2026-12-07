@@ -1,6 +1,6 @@
 # Copyright Hewlett Packard Enterprise Development LP
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 from typing import List, Dict, Any, Optional
 
 
@@ -55,7 +55,9 @@ class V1CreatePipeline(BaseModel):
         type (str): Type of the pipeline.
         model (Optional[str]): Optional model associated with the pipeline.
         eventFilter (FilterItem): Event filter criteria for the pipeline.
-        schema_name (str): Schema for the pipeline (serialized as 'schema').
+        schema_name (Optional[str]): Schema for the pipeline (serialized as 'schema').
+            Optional for status-only ``custom-function`` pipelines; required for other
+            pipeline types.
         customFunction (Optional[str]): Optional custom function for the pipeline.
         prompt (Optional[str]): Prompt for transcribe pipelines (e.g., 'transcribe-metadata' type).
         chunkSize (Optional[int]): Chunk size for RAG pipelines.
@@ -67,7 +69,9 @@ class V1CreatePipeline(BaseModel):
     type: str
     model: Optional[str]
     eventFilter: FilterItem
-    schema_name: str = Field(validation_alias="schema", serialization_alias="schema")
+    schema_name: Optional[str] = Field(
+        default=None, validation_alias="schema", serialization_alias="schema"
+    )
     customFunction: Optional[str]
     prompt: Optional[str] = Field(
         default=None,
@@ -81,6 +85,12 @@ class V1CreatePipeline(BaseModel):
         default=None,
         description="Chunk overlap for RAG pipelines",
     )
+
+    @model_validator(mode="after")
+    def _require_schema_unless_custom_function(self) -> "V1CreatePipeline":
+        if self.type != "custom-function" and self.schema_name is None:
+            raise ValueError("schema is required unless type is 'custom-function'")
+        return self
 
 
 class V1CreatePipelineResponse(BaseModel):
@@ -119,6 +129,58 @@ class SourceUpdateResponse(BaseModel):
     """
     success: bool
     message: str
+
+
+class SearchObjectRef(BaseModel):
+    """
+    Reference to a source S3 object used to scope a similarity search.
+
+    Attributes:
+        bucketName (str): Bucket of the source object.
+        objectKey (str): Key of the source object.
+        versionId (Optional[str]): Restrict to one object version; matches all
+            versions when omitted.
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    bucketName: str = Field(
+        ...,
+        min_length=1,
+        validation_alias=AliasChoices("bucketName", "bucket_name"),
+        description="Bucket of the source object",
+    )
+    objectKey: str = Field(
+        ...,
+        min_length=1,
+        validation_alias=AliasChoices("objectKey", "object_key"),
+        description="Key of the source object",
+    )
+    versionId: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("versionId", "version_id"),
+        description="Restrict to one object version; all versions when omitted",
+    )
+
+
+class SearchFilters(BaseModel):
+    """
+    Filters to restrict the scope of a similarity search.
+
+    Attributes:
+        objects (Optional[List[SearchObjectRef]]): Restrict the search to chunks
+            of these source S3 objects (1 to 1024 entries; bucket-sourced
+            collections only).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    objects: Optional[List[SearchObjectRef]] = Field(
+        default=None,
+        min_length=1,
+        max_length=1024,
+        description="Restrict the search to chunks of these source objects (bucket-sourced collections only)",
+    )
 
 
 class NodeWithScore(BaseModel):

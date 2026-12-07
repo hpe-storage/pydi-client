@@ -27,6 +27,7 @@ from pydi_client.data.collection_manager import (
 )
 from pydi_client.data.pipeline import (
     BucketUpdateResponse,
+    SearchFilters,
     SourceUpdateResponse,
     V1CreatePipelineResponse,
     V1DeletePipelineResponse,
@@ -216,6 +217,7 @@ class DIClient:
         file_username: Optional[str] = None,
         file_password: Optional[str] = None,
         search_parameters: Union[Any, Dict[str, Any]] = None,
+        filters: Optional[Union[SearchFilters, Dict[str, Any]]] = None,
     ) -> Union[Any, List[Dict[str, Any]]]:
         """
         Perform a similarity search on a specified collection using the provided query.
@@ -246,6 +248,11 @@ class DIClient:
             file_password (Optional[str]): File user password, for collections with a filesystem source.
             search_parameters (Optional[Union[Any, Dict[str, Any]]]): Additional search parameters
                 that can be passed to the API for fine-tuning the search behavior.
+            filters (Optional[Union[SearchFilters, Dict[str, Any]]]): Optional filters to restrict
+                the search scope. Pass a `SearchFilters` instance or matching dictionary (for example,
+                `SearchFilters(objects=[SearchObjectRef(bucketName="bucket", objectKey="key")])`
+                to rank only chunks from the listed S3 objects in bucket-sourced collections).
+                Omit to search the whole collection.
 
         Returns:
             Union[Any, List[Dict[str, Any]]]: A list of dictionaries containing the top `k` similar results, or another data type depending on the API's response.
@@ -253,7 +260,8 @@ class DIClient:
                 `objectKey` and `versionId`) or `"FILE"` for filesystem sources (with `filePath`).
 
         Raises:
-            ValueError: If a credential pair is incomplete or no credentials are given.
+            ValueError: If a credential pair is incomplete, no credentials are given, or
+                `filters` is invalid.
             FileUserAuthenticationError: If the file user credentials are missing, unknown or wrong.
                 The request is not retried.
             SimilaritySearchFailureException: If the search failed for any other reason.
@@ -261,6 +269,8 @@ class DIClient:
 
         Example usage:
             ```python
+            from pydi_client import DIClient, SearchFilters, SearchObjectRef
+
             client = DIClient(uri="https://example.com")
             results = client.similarity_search(
                 query="machine learning",
@@ -268,7 +278,17 @@ class DIClient:
                 top_k=5,
                 access_key="your_access_key",
                 secret_key="your_secret_key",
-                search_parameters={"metric": "cosine", "ef_search": "100"}
+                search_parameters={"metric": "cosine", "ef_search": "100"},
+                filters=SearchFilters(
+                    objects=[
+                        SearchObjectRef(bucketName="papers", objectKey="2024/ml.pdf"),
+                        SearchObjectRef(
+                            bucketName="papers",
+                            objectKey="2024/dl.pdf",
+                            versionId="v2",
+                        ),
+                    ]
+                ),
             )
             print(results)
             # Output:
@@ -322,6 +342,7 @@ class DIClient:
             file_username=file_username,
             file_password=file_password,
             search_parameters=search_parameters,
+            filters=filters,
         )
 
     def get_model(self, *, name: str) -> V1ModelsResponse:
@@ -704,7 +725,7 @@ class DIAdminClient(DIClient):
         name: str,
         pipeline_type: str,
         event_filter_object_suffix: List[str],
-        schema: str,
+        schema: Optional[str] = None,
         event_filter_max_object_size: Optional[int] = None,
         model: Optional[str] = None,
         custom_func: Optional[str] = None,
@@ -719,7 +740,9 @@ class DIAdminClient(DIClient):
             name (str): The name of the pipeline to be created.
             pipeline_type (str): The type of the pipeline ("rag", "metadata", "transcribe-metadata" or "custom-function").
             event_filter_object_suffix (List[str]): A list of file suffixes to filter events. Ex - ["*.txt", "*.pdf"]
-            schema (str): The schema definition for the pipeline.
+            schema (Optional[str]): The schema definition for the pipeline. Optional for status-only
+                "custom-function" pipelines whose state is owned by the function; required for other
+                pipeline types.
             event_filter_max_object_size Optional (int): The maximum object size for event filtering. Ex - 10485760
             model Optional (str): The model associated with the pipeline. Required for "rag" and "custom-function" pipelines.
             custom_func Optional (str): The custom function to be used in the pipeline. Required for "metadata" pipelines.

@@ -4,10 +4,10 @@ import pytest
 import httpx
 from httpx import Response as HTTPXResponse
 from http import HTTPStatus
+from pydi_client import DIClient, SearchFilters, SearchObjectRef
 from pydi_client.api import search as search_module
 from pydi_client.api.search import SimilaritySearchAPI
 from pydi_client.api.utils import execute_with_retry, is_file_user_auth_failure
-from pydi_client.di_client import DIClient
 from pydi_client.errors import (
     FileUserAuthenticationError,
     HTTPUnauthorizedException,
@@ -414,4 +414,235 @@ def test_di_client_similarity_search_passes_file_credentials(mocker):
         file_username="alice",
         file_password="alice-pw",
         search_parameters=None,
+        filters=None,
+    )
+
+
+def test_search_with_search_filters_model(mocker, similarity_search_api):
+    execute = mocker.patch(
+        "pydi_client.api.search.execute_with_retry",
+        return_value=HTTPXResponse(HTTPStatus.OK, json=OK_BODY),
+    )
+
+    filters = SearchFilters(
+        objects=[
+            SearchObjectRef(bucketName="hr-docs", objectKey="policies/leave.pdf"),
+            SearchObjectRef(
+                bucketName="hr-docs",
+                objectKey="policies/travel.pdf",
+                versionId="v2",
+            ),
+        ]
+    )
+
+    similarity_search_api.search(
+        collection_name="hr-policies",
+        query="leave policy",
+        top_k=5,
+        access_key="ak",
+        secret_key="sk",
+        filters=filters,
+    )
+
+    assert _sent_body(execute) == {
+        "collectionName": "hr-policies",
+        "query": "leave policy",
+        "topK": 5,
+        "searchParams": None,
+        "credentials": {"accessKey": "ak", "secretKey": "sk"},
+        "filters": {
+            "objects": [
+                {"bucketName": "hr-docs", "objectKey": "policies/leave.pdf"},
+                {
+                    "bucketName": "hr-docs",
+                    "objectKey": "policies/travel.pdf",
+                    "versionId": "v2",
+                },
+            ]
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        SearchFilters(
+            objects=[
+                SearchObjectRef(bucket_name="b1", object_key="k1"),
+                SearchObjectRef(bucket_name="b1", object_key="k2", version_id="v2"),
+            ]
+        ),
+        {
+            "objects": [
+                {"bucketName": "b1", "objectKey": "k1", "versionId": None},
+                {"bucketName": "b1", "objectKey": "k2", "versionId": "v2"},
+            ]
+        },
+        {
+            "objects": [
+                {"bucket_name": "b1", "object_key": "k1", "version_id": None},
+                {"bucket_name": "b1", "object_key": "k2", "version_id": "v2"},
+            ]
+        },
+    ],
+)
+def test_search_filters_serializes_to_camel_case_without_null_version(
+    mocker, similarity_search_api, filters
+):
+    execute = mocker.patch(
+        "pydi_client.api.search.execute_with_retry",
+        return_value=HTTPXResponse(HTTPStatus.OK, json=OK_BODY),
+    )
+
+    similarity_search_api.search(
+        collection_name="c",
+        query="q",
+        top_k=3,
+        access_key="ak",
+        secret_key="sk",
+        filters=filters,
+    )
+
+    assert _sent_body(execute)["filters"] == {
+        "objects": [
+            {"bucketName": "b1", "objectKey": "k1"},
+            {"bucketName": "b1", "objectKey": "k2", "versionId": "v2"},
+        ]
+    }
+
+
+@pytest.mark.parametrize("filters", [SearchFilters(), {}, {"objects": None}])
+def test_search_with_empty_filters_omits_filters_from_payload(
+    mocker, similarity_search_api, filters
+):
+    execute = mocker.patch(
+        "pydi_client.api.search.execute_with_retry",
+        return_value=HTTPXResponse(HTTPStatus.OK, json=OK_BODY),
+    )
+
+    similarity_search_api.search(
+        collection_name="c",
+        query="q",
+        top_k=3,
+        access_key="ak",
+        secret_key="sk",
+        filters=filters,
+    )
+
+    assert "filters" not in _sent_body(execute)
+
+
+def test_search_filters_allows_1024_objects(mocker, similarity_search_api):
+    execute = mocker.patch(
+        "pydi_client.api.search.execute_with_retry",
+        return_value=HTTPXResponse(HTTPStatus.OK, json=OK_BODY),
+    )
+
+    objects = [
+        SearchObjectRef(bucketName="b1", objectKey=f"obj-{i}.txt") for i in range(1024)
+    ]
+    similarity_search_api.search(
+        collection_name="c",
+        query="q",
+        top_k=3,
+        access_key="ak",
+        secret_key="sk",
+        filters=SearchFilters(objects=objects),
+    )
+
+    assert len(_sent_body(execute)["filters"]["objects"]) == 1024
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"objects": []},
+        {"objects": [{"bucketName": "b", "objectKey": "k"}] * 1025},
+        {"objects": [{"bucketName": "", "objectKey": "k"}]},
+        {"objects": [{"bucketName": "b", "objectKey": ""}]},
+        {"objects": [{"bucketName": "b"}]},
+        {"objects": [{"objectKey": "k"}]},
+        {"objects": [{"bucketName": "b", "objectKey": "k", "size": 1}]},
+        {"files": ["/file/fs1/a"]},
+        [{"bucketName": "b", "objectKey": "k"}],
+        "invalid",
+    ],
+)
+def test_search_rejects_invalid_filters(mocker, similarity_search_api, filters):
+    execute = mocker.patch("pydi_client.api.search.execute_with_retry")
+
+    with pytest.raises(ValueError):
+        similarity_search_api.search(
+            collection_name="c",
+            query="q",
+            top_k=3,
+            access_key="ak",
+            secret_key="sk",
+            filters=filters,
+        )
+
+    execute.assert_not_called()
+
+
+def test_search_object_filters_rejected_by_server_raises_failure(
+    mocker, similarity_search_api
+):
+    error_body = {
+        "Status": "Validation failed",
+        "errors": [
+            {
+                "field": "filters.objects",
+                "message": "Object filters apply only to collections with bucket sources",
+            }
+        ],
+        "errorCount": 1,
+    }
+    mocker.patch(
+        "pydi_client.api.search.execute_with_retry",
+        return_value=HTTPXResponse(HTTPStatus.BAD_REQUEST, json=error_body),
+    )
+
+    with pytest.raises(SimilaritySearchFailureException) as exc_info:
+        similarity_search_api.search(
+            collection_name="fs_collection",
+            query="q",
+            top_k=3,
+            file_username="alice",
+            file_password="pw",
+            filters=SearchFilters(
+                objects=[SearchObjectRef(bucketName="b1", objectKey="k1")]
+            ),
+        )
+
+    assert "status code 400" in str(exc_info.value)
+    assert "filters.objects" in str(exc_info.value)
+
+
+def test_di_client_similarity_search_forwards_filters(mocker):
+    search = mocker.patch(
+        "pydi_client.di_client.SimilaritySearchAPI.search", return_value=[]
+    )
+    filters = SearchFilters(
+        objects=[SearchObjectRef(bucketName="b1", objectKey="k1", versionId="v1")]
+    )
+
+    DIClient(uri="https://di.example.com").similarity_search(
+        collection_name="rag_col",
+        query="q",
+        top_k=5,
+        access_key="ak",
+        secret_key="sk",
+        filters=filters,
+    )
+
+    search.assert_called_once_with(
+        query="q",
+        collection_name="rag_col",
+        top_k=5,
+        access_key="ak",
+        secret_key="sk",
+        file_username=None,
+        file_password=None,
+        search_parameters=None,
+        filters=filters,
     )

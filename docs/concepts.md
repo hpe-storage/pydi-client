@@ -25,7 +25,7 @@ Pipelines are created with a `pipeline_type`, which determines the processing pe
 
 - `rag` - generates embeddings for semantic search, optionally chunked using `chunk_size` and `chunk_overlap`
 - `transcribe-metadata` - transcribes image, audio or video content into text using a `prompt`
-- `custom-function` - processes objects using a custom-function model and writes the result into the fields defined by the schema
+- `custom-function` - processes objects using a custom-function model; writes results into the fields defined by the schema, or runs status-only when `schema` is omitted
 - `metadata` - extracts metadata using a custom function
 
 ## Models

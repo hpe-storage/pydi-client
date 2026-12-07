@@ -117,7 +117,8 @@ class V1PipelineResponse(BaseModel):
         model (Optional[str]): Optional model associated with the pipeline.
         customFunction (Optional[str]): Optional custom function for the pipeline.
         eventFilter (Dict[str, Any]): Event filter criteria for the pipeline.
-        schema_name (str): Schema associated with the pipeline (serialized as 'schema').
+        schema_name (Optional[str]): Schema associated with the pipeline (serialized as 'schema');
+            None for status-only custom-function pipelines.
         prompt (Optional[str]): Prompt for transcribe pipelines.
         chunkSize (Optional[int]): Chunk size for RAG pipelines.
         chunkOverlap (Optional[int]): Chunk overlap for RAG pipelines.
@@ -129,7 +130,9 @@ class V1PipelineResponse(BaseModel):
     model: Optional[str] = Field(default=None)
     customFunction: Optional[str] = Field(default=None)
     eventFilter: Dict[str, Any]
-    schema_name: str = Field(validation_alias="schema", serialization_alias="schema")
+    schema_name: Optional[str] = Field(
+        default=None, validation_alias="schema", serialization_alias="schema"
+    )
     prompt: Optional[str] = Field(default=None, description="Prompt for transcribe pipelines")
     chunkSize: Optional[int] = Field(default=None, description="Chunk size for RAG pipelines")
     chunkOverlap: Optional[int] = Field(default=None, description="Chunk overlap for RAG pipelines")

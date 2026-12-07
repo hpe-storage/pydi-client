@@ -7,7 +7,7 @@ from pydi_client.sessions.authenticated_session import AuthenticatedSession
 from pydi_client.sessions.session import Session
 from pydi_client.errors import SimilaritySearchFailureException
 from pydi_client.api.utils import execute_with_retry, build_response
-from pydi_client.data.pipeline import V1SimilaritySearchResponse
+from pydi_client.data.pipeline import SearchFilters, V1SimilaritySearchResponse
 from pydi_client.logger import get_logger  # Importing the logger utility
 
 # Initialize logger for this module
@@ -46,7 +46,8 @@ class SimilaritySearchAPI:
         secret_key: Optional[str] = None,
         file_username: Optional[str] = None,
         file_password: Optional[str] = None,
-        search_parameters: Union[Dict[str, Any]] = None,
+        search_parameters: Optional[Dict[str, Any]] = None,
+        filters: Optional[Union[SearchFilters, Dict[str, Any]]] = None,
     ) -> V1SimilaritySearchResponse:
         """
         Perform a similarity search in the specified collection.
@@ -65,7 +66,10 @@ class SimilaritySearchAPI:
             secret_key (Optional[str]): The secret key for S3 credentials.
             file_username (Optional[str]): File user name for filesystem-sourced collections.
             file_password (Optional[str]): File user password for filesystem-sourced collections.
-            search_parameters (Dict[str, Any]): Additional search parameters.
+            search_parameters (Optional[Dict[str, Any]]): Additional search parameters.
+            filters (Optional[Union[SearchFilters, Dict[str, Any]]]): Optional filters to
+                restrict the search scope (for example, ``SearchFilters(objects=[...])``
+                for bucket-sourced collections). Omit to search the whole collection.
 
         Returns:
             V1SimilaritySearchResponse: The search results.
@@ -92,7 +96,8 @@ class SimilaritySearchAPI:
                 }
 
         Raises:
-            ValueError: If a credential pair is incomplete or no credentials are given.
+            ValueError: If a credential pair is incomplete, no credentials are given,
+                or ``filters`` is invalid.
             FileUserAuthenticationError: If the file user credentials were rejected.
             SimilaritySearchFailureException: If the search failed for any other reason.
         """
@@ -109,6 +114,21 @@ class SimilaritySearchAPI:
                 "Provide access_key and secret_key for collections with bucket sources, "
                 "or file_username and file_password for collections with a filesystem source."
             )
+
+        filters_payload: Optional[Dict[str, Any]] = None
+        if filters is not None:
+            if not isinstance(filters, (SearchFilters, dict)):
+                raise ValueError(
+                    "filters must be a SearchFilters instance or a dictionary."
+                )
+            validated_filters = (
+                filters
+                if isinstance(filters, SearchFilters)
+                else SearchFilters.model_validate(filters)
+            )
+            dumped_filters = validated_filters.model_dump(exclude_none=True)
+            if dumped_filters:
+                filters_payload = dumped_filters
 
         logger.info(
             "Performing similarity search in collection: %s with query: %s and top_k: %d",
@@ -132,6 +152,8 @@ class SimilaritySearchAPI:
                 "username": file_username,
                 "password": file_password,
             }
+        if filters_payload is not None:
+            body["filters"] = filters_payload
 
         kwargs["json"] = body
 

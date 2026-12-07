@@ -189,21 +189,38 @@ pipeline_response = admin_client.create_pipeline(
     pipeline_type="custom-function",
     model="di-custom-function-model",
     event_filter_object_suffix=["*.jpg"],
+    event_filter_max_object_size=10485760,
     schema="my-custom-function-schema"
+)
+```
+
+For a status-only custom function that manages its own state outside DI, omit `schema`:
+
+```python
+pipeline_response = admin_client.create_pipeline(
+    name="example-status-only-cdf-pipeline",
+    pipeline_type="custom-function",
+    model="di-custom-function-model",
+    event_filter_object_suffix=["*.txt"],
+    event_filter_max_object_size=10485760,
 )
 ```
 
 **NOTE:**
 
-- `name`, `pipeline_type`, `event_filter_object_suffix` and `schema` are required for every pipeline type.
-- `event_filter_max_object_size` is optional.
+- `name`, `pipeline_type`, and `event_filter_object_suffix` are required for every pipeline type.
+- `schema` is required for `rag`, `metadata`, and `transcribe-metadata` pipelines, and optional for
+  status-only `custom-function` pipelines.
+- `event_filter_max_object_size` is optional for RAG/metadata/transcribe pipelines and required for
+  `custom-function` pipelines.
 - For `pipeline_type="rag"`, `model` is required and `custom_func` is not supported. Use `chunk_size` and
   `chunk_overlap` to control chunking behavior.
 - For `pipeline_type="metadata"`, `custom_func` is required and `model` is not supported.
 - For `pipeline_type="transcribe-metadata"`, provide a transcribe `prompt` and choose a model supported by
   your deployment (for example an `Image-Text-To-Text`, `Automatic-Speech-Recognition` or `Video-To-Text`
   model), together with a transcribe-compatible schema.
-- For `pipeline_type="custom-function"`, both `model` and `schema` are mandatory.
+- For `pipeline_type="custom-function"`, `model` is mandatory and `schema` is optional (omit `schema` for
+  a status-only custom function).
 
 ### Handling validation errors
 
@@ -360,6 +377,34 @@ print(results)
 #     },
 #     ...
 # ]
+```
+
+#### Restricting search to specific S3 objects (`SearchFilters`)
+
+For collections with S3 bucket sources, pass `filters` with a `SearchFilters` instance (or equivalent
+dictionary) to rank only chunks belonging to the listed objects (1 to 1024 entries). Omit `versionId` to
+match all versions of an object key, or specify it to match a single version.
+
+```python
+from pydi_client import SearchFilters, SearchObjectRef
+
+results = client.similarity_search(
+    query="machine learning",
+    collection_name="example_collection",
+    top_k=5,
+    access_key="your_access_key",
+    secret_key="your_secret_key",
+    filters=SearchFilters(
+        objects=[
+            SearchObjectRef(bucketName="homefleet-bucket1", objectKey="reports/q1.pdf"),
+            SearchObjectRef(
+                bucketName="homefleet-bucket1",
+                objectKey="reports/q2.pdf",
+                versionId="v2",
+            ),
+        ]
+    ),
+)
 ```
 
 ### Collections with a filesystem source

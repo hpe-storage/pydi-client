@@ -83,7 +83,7 @@ class PipelineAPI:
         name: str,
         pipeline_type: str,
         event_filter_object_suffix: List[str],
-        schema: str,
+        schema: Optional[str] = None,
         event_filter_max_object_size: Optional[int] = None,
         model: Optional[str] = None,
         custom_func: Optional[str] = None,
@@ -95,15 +95,22 @@ class PipelineAPI:
         Create a new pipeline.
 
         Args:
-            pipeline_name (str): The name of the pipeline.
+            name (str): The name of the pipeline.
             pipeline_type (str): The type of the pipeline.
-            pipeline (str): The pipeline definition.
-            buckets (Optional[Union[str, list]]): Buckets to assign to the pipeline.
+            event_filter_object_suffix (List[str]): File suffixes to filter events.
+            schema (Optional[str]): Result schema name. Optional for status-only
+                ``custom-function`` pipelines; required for other pipeline types.
 
         Returns:
-            Optional[Union[Any, Pipeline]]: The created pipeline or None if the request failed.
+            V1CreatePipelineResponse: The created pipeline response.
         """
         logger.info("Creating pipeline with name: %s, type: %s", name, pipeline_type)
+
+        if pipeline_type != "custom-function" and schema is None:
+            raise PipelineValidationError(
+                errors=[{"type": "missing", "loc": ["schema"], "msg": "Field required"}],
+                source="client",
+            )
 
         try:
             filter_item = FilterItem(
