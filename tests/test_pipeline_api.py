@@ -935,10 +935,22 @@ ADMIN_WRITE_CASES = [
         id="assign_sources",
     ),
     pytest.param(
+        "assign_sources_to_collection",
+        CollectionValidationError,
+        dict(collection_name="test", buckets=["bucket"]),
+        id="assign_sources_buckets",
+    ),
+    pytest.param(
         "unassign_sources_from_collection",
         CollectionValidationError,
         dict(collection_name="test", paths=["/file/fs1/docs"]),
         id="unassign_sources",
+    ),
+    pytest.param(
+        "unassign_sources_from_collection",
+        CollectionValidationError,
+        dict(collection_name="test", buckets=["bucket"]),
+        id="unassign_sources_buckets",
     ),
     pytest.param(
         "create_schema",
@@ -1241,9 +1253,21 @@ def test_admin_write_argument_binding_is_consistent(
         assert exception.value.status_code is None
         assert exception.value.raw_response is None
         if invalid_call == "missing":
-            assert exception.value.errors == [
-                {"type": "missing", "loc": [missing_argument], "msg": "Field required"}
-            ]
+            if missing_argument in ("paths", "buckets") and method_name in (
+                "assign_sources_to_collection",
+                "unassign_sources_from_collection",
+            ):
+                assert exception.value.errors == [
+                    {
+                        "type": "value_error",
+                        "loc": [],
+                        "msg": "Exactly one of 'paths' or 'buckets' must be provided",
+                    }
+                ]
+            else:
+                assert exception.value.errors == [
+                    {"type": "missing", "loc": [missing_argument], "msg": "Field required"}
+                ]
         else:
             assert exception.value.errors[0]["type"] == "argument_binding_error"
         request.assert_not_called()

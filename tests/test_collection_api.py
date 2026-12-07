@@ -600,8 +600,161 @@ def test_admin_client_sources_signature(method_name):
     from pydi_client import DIAdminClient
 
     sig = inspect.signature(getattr(DIAdminClient, method_name))
-    for param in ("collection_name", "paths"):
+    for param in ("collection_name", "paths", "buckets"):
         assert sig.parameters[param].kind == inspect.Parameter.KEYWORD_ONLY
+
+
+@pytest.mark.parametrize(
+    "method_name, endpoint",
+    [
+        ("assign_sources_to_collection", "assignSources"),
+        ("unassign_sources_from_collection", "unassignSources"),
+    ],
+)
+@pytest.mark.parametrize("buckets", [["bucket1", "bucket2"], []])
+def test_sources_to_collection_with_buckets_success(
+    mocker, mock_session, collection_api, method_name, endpoint, buckets
+):
+    mock_response = HTTPXResponse(
+        status_code=HTTPStatus.OK,
+        json={"success": True, "message": "Buckets updated successfully"},
+    )
+    mock_execute = mocker.patch(
+        "pydi_client.api.collection.execute_with_retry", return_value=mock_response
+    )
+
+    result = getattr(collection_api, method_name)(
+        collection_name="my_collection", buckets=buckets
+    )
+
+    sent = mock_execute.call_args.kwargs
+    assert sent["method"] == "post"
+    assert sent["url"] == f"/api/v1/collections/my_collection/{endpoint}"
+    assert sent["json"] == {"buckets": buckets}
+    assert isinstance(result, SourceUpdateResponse)
+    assert result.success
+    assert result.message == "Buckets updated successfully"
+
+
+@pytest.mark.parametrize(
+    "method_name, endpoint",
+    [
+        ("assign_sources_to_collection", "assignSources"),
+        ("unassign_sources_from_collection", "unassignSources"),
+    ],
+)
+def test_sources_to_collection_with_buckets_partial_content(
+    mocker, mock_session, collection_api, method_name, endpoint
+):
+    content = b'{"Status":"Partial Success","invalidBuckets":["missing"],"validBuckets":["b1"]}'
+    mock_response = HTTPXResponse(
+        status_code=HTTPStatus.PARTIAL_CONTENT, content=content
+    )
+    mock_execute = mocker.patch(
+        "pydi_client.api.collection.execute_with_retry", return_value=mock_response
+    )
+
+    with pytest.raises(UnexpectedStatus) as exception:
+        getattr(collection_api, method_name)(
+            collection_name="my_collection", buckets=["b1", "missing"]
+        )
+
+    assert exception.value.status_code == HTTPStatus.PARTIAL_CONTENT
+    assert exception.value.content == content
+    assert mock_execute.call_args.kwargs["url"] == f"/api/v1/collections/my_collection/{endpoint}"
+
+
+@pytest.mark.parametrize(
+    "method_name", ["assign_sources_to_collection", "unassign_sources_from_collection"]
+)
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {},
+        {"paths": ["/file/fs1/docs"], "buckets": ["bucket1"]},
+        {"paths": [], "buckets": []},
+    ],
+    ids=["neither", "both", "both-empty"],
+)
+def test_sources_to_collection_invalid_source_combination_raises_client_error(
+    mocker, mock_session, collection_api, method_name, kwargs
+):
+    execute_request = mocker.patch("pydi_client.api.collection.execute_with_retry")
+
+    with pytest.raises(CollectionValidationError) as exception:
+        getattr(collection_api, method_name)(collection_name="my_collection", **kwargs)
+
+    assert exception.value.source == "client"
+    execute_request.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "method_name, endpoint",
+    [
+        ("assign_sources_to_collection", "assignSources"),
+        ("unassign_sources_from_collection", "unassignSources"),
+    ],
+)
+def test_admin_client_sources_forwards_buckets(mocker, mock_session, method_name, endpoint):
+    mocker.patch("pydi_client.di_client.AuthAPI.login", return_value=mock_session)
+    mock_response = HTTPXResponse(
+        status_code=HTTPStatus.OK,
+        json={"success": True, "message": "Buckets updated"},
+    )
+    mock_execute = mocker.patch(
+        "pydi_client.api.collection.execute_with_retry", return_value=mock_response
+    )
+    client = DIAdminClient(uri="http://example.com", username="admin", password="password")
+
+    result = getattr(client, method_name)(
+        collection_name="my_collection", buckets=["bucket1", "bucket2"]
+    )
+
+    sent = mock_execute.call_args.kwargs
+    assert sent["url"] == f"/api/v1/collections/my_collection/{endpoint}"
+    assert sent["json"] == {"buckets": ["bucket1", "bucket2"]}
+    assert isinstance(result, SourceUpdateResponse)
+    assert result.success
+
+
+@pytest.mark.parametrize(
+    "method_name, endpoint, replacement",
+    [
+        (
+            "assign_buckets_to_collection",
+            "assignBuckets",
+            "assign_sources_to_collection",
+        ),
+        (
+            "unassign_buckets_from_collection",
+            "unassignBuckets",
+            "unassign_sources_from_collection",
+        ),
+    ],
+)
+def test_admin_client_bucket_methods_emit_deprecation_warning(
+    mocker, mock_session, method_name, endpoint, replacement
+):
+    mocker.patch("pydi_client.di_client.AuthAPI.login", return_value=mock_session)
+    mock_response = HTTPXResponse(
+        status_code=HTTPStatus.OK,
+        json={"success": True, "message": "Buckets updated"},
+    )
+    mock_execute = mocker.patch(
+        "pydi_client.api.collection.execute_with_retry", return_value=mock_response
+    )
+    client = DIAdminClient(uri="http://example.com", username="admin", password="password")
+
+    with pytest.warns(DeprecationWarning, match=replacement):
+        result = getattr(client, method_name)(
+            collection_name="my_collection", buckets=["bucket1"]
+        )
+
+    sent = mock_execute.call_args.kwargs
+    assert sent["url"] == f"/api/v1/collections/my_collection/{endpoint}"
+    assert sent["json"] == {"buckets": ["bucket1"]}
+    assert isinstance(result, BucketUpdateResponse)
+    assert result.success
 
 
 def test_create_collection_missing_required_input_raises_client_validation_error(
