@@ -89,6 +89,36 @@ class DataModelFactory:
         return V1DeleteCollectionResponse
 
 
+def _build_sources_payload(
+    *, paths: Optional[List[str]], buckets: Optional[List[str]]
+) -> Dict[str, List[str]]:
+    if paths is None and buckets is None:
+        raise CollectionValidationError(
+            errors=[
+                {
+                    "type": "value_error",
+                    "loc": [],
+                    "msg": "Exactly one of 'paths' or 'buckets' must be provided",
+                }
+            ],
+            source="client",
+        )
+    if paths is not None and buckets is not None:
+        raise CollectionValidationError(
+            errors=[
+                {
+                    "type": "value_error",
+                    "loc": [],
+                    "msg": "Provide either 'paths' or 'buckets', not both",
+                }
+            ],
+            source="client",
+        )
+    if buckets is not None:
+        return {"buckets": buckets}
+    return {"paths": paths}
+
+
 class CollectionAPI:
     """
     CollectionAPI - a class to manage collections
@@ -242,11 +272,15 @@ class CollectionAPI:
 
     @normalize_collection_argument_errors
     def assign_sources_to_collection(
-        self, *, collection_name: str, paths: List[str]
+        self,
+        *,
+        collection_name: str,
+        paths: Optional[List[str]] = None,
+        buckets: Optional[List[str]] = None,
     ) -> SourceUpdateResponse:
         logger.info("Assigning sources to collection: %s", collection_name)
         kwargs: Dict[str, Any] = MethodFactory().assign_sources(name=collection_name)
-        kwargs["json"] = {"paths": paths}
+        kwargs["json"] = _build_sources_payload(paths=paths, buckets=buckets)
 
         logger.debug("Request payload for assign_sources_to_collection: %s", kwargs)
         response = execute_with_retry(
@@ -263,11 +297,15 @@ class CollectionAPI:
 
     @normalize_collection_argument_errors
     def unassign_sources_from_collection(
-        self, *, collection_name: str, paths: List[str]
+        self,
+        *,
+        collection_name: str,
+        paths: Optional[List[str]] = None,
+        buckets: Optional[List[str]] = None,
     ) -> SourceUpdateResponse:
         logger.info("Unassigning sources from collection: %s", collection_name)
         kwargs: Dict[str, Any] = MethodFactory().unassign_sources(name=collection_name)
-        kwargs["json"] = {"paths": paths}
+        kwargs["json"] = _build_sources_payload(paths=paths, buckets=buckets)
 
         logger.debug("Request payload for unassign_sources_from_collection: %s", kwargs)
         response = execute_with_retry(

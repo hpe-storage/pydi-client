@@ -303,27 +303,31 @@ collection_response = admin_client.create_collection(
 
 ---
 
-## 7. Assigning S3 Buckets to a Collection (Admin)
+## 7. Assigning Sources to a Collection (Admin)
 
-Assigning buckets triggers the pipeline and enables data ingestion. Buckets typically refer to S3 buckets from X10K.
+Assigning sources triggers the pipeline and enables data ingestion.
+
+### Assigning S3 Buckets to a Collection
+
+Buckets typically refer to S3 buckets from X10K.
 
 ```python
 # Assign S3 buckets to the collection
-bucket_update_response = admin_client.assign_buckets_to_collection(
+source_update_response = admin_client.assign_sources_to_collection(
     collection_name="example_collection",
     buckets=["homefleet-bucket1", "homefleet-bucket2"]
 )
 
-print(bucket_update_response)
-# Output: BucketUpdateResponse(
+print(source_update_response)
+# Output: SourceUpdateResponse(
 #     success=True,
-#     message="Buckets assigned successfully to collection 'example_collection'."
+#     message="Buckets added successfully to collection example_collection in pipeline example_rag_pipeline."
 # )
 ```
 
-**Note:** You can also unassign buckets using `unassign_buckets_from_collection`.
+**Note:** Use `unassign_sources_from_collection(collection_name=..., buckets=[...])` to unassign buckets. `assign_buckets_to_collection()` and `unassign_buckets_from_collection()` are deprecated, emit a `DeprecationWarning`, and will be removed in a future release.
 
-### Assigning a Filesystem Source to a Collection (Admin)
+### Assigning a Filesystem Source to a Collection
 
 A metadata-pipeline collection without bucket sources can instead be assigned one filesystem path.
 
@@ -337,7 +341,7 @@ print(source_update_response)
 # Output: SourceUpdateResponse(success=True, message="...")
 ```
 
-**Note:** Use `unassign_sources_from_collection` with the same path to remove it.
+**Note:** Use `unassign_sources_from_collection` with the same path to remove it. Pass either `buckets` or `paths`, not both.
 
 ---
 

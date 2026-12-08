@@ -122,7 +122,7 @@ class BucketUpdateResponse(BaseModel):
 
 class SourceUpdateResponse(BaseModel):
     """
-    Response model for assigning or unassigning filesystem sources of a collection.
+    Response model for assigning or unassigning sources (S3 buckets or filesystem paths) of a collection.
     Attributes:
         success (bool): Indicates if the source update was successful.
         message (str): Message providing additional information about the operation.

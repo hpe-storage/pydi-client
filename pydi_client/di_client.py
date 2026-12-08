@@ -558,6 +558,9 @@ class DIAdminClient(DIClient):
             name=name
         )
 
+    @deprecated(
+        message="This method is deprecated and will be removed in future versions. Please use assign_sources_to_collection(collection_name=..., buckets=...) instead."
+    )
     @normalize_collection_argument_errors
     def assign_buckets_to_collection(
         self, *, collection_name: str, buckets: List[str]
@@ -565,6 +568,9 @@ class DIAdminClient(DIClient):
         """
         Assigns a list of buckets to a specified collection.
         This enables inline embedding generation for the specified buckets.
+
+        .. Deprecated::
+          This method is deprecated and will be removed in future versions. Please use `assign_sources_to_collection` with `buckets` instead.
 
         Args:
             collection_name (str): The name of the collection to which the buckets
@@ -603,12 +609,18 @@ class DIAdminClient(DIClient):
             session=self.authenticated_session
         ).assign_buckets_to_collection(collection_name=collection_name, buckets=buckets)
 
+    @deprecated(
+        message="This method is deprecated and will be removed in future versions. Please use unassign_sources_from_collection(collection_name=..., buckets=...) instead."
+    )
     @normalize_collection_argument_errors
     def unassign_buckets_from_collection(
         self, *, collection_name: str, buckets: List[str]
     ) -> BucketUpdateResponse:
         """
         Unassigns one or more buckets from a specified collection.
+
+        .. Deprecated::
+          This method is deprecated and will be removed in future versions. Please use `unassign_sources_from_collection` with `buckets` instead.
 
         Args:
             collection_name (str): The name of the collection from which the buckets will be unassigned.
@@ -644,16 +656,23 @@ class DIAdminClient(DIClient):
 
     @normalize_collection_argument_errors
     def assign_sources_to_collection(
-        self, *, collection_name: str, paths: List[str]
+        self,
+        *,
+        collection_name: str,
+        paths: Optional[List[str]] = None,
+        buckets: Optional[List[str]] = None,
     ) -> SourceUpdateResponse:
         """
-        Assigns a filesystem source to a specified collection.
-        This enables inline embedding generation for files under the specified path.
+        Assigns S3 bucket sources or a filesystem source to a specified collection.
+        This enables inline ingestion and embedding generation for the specified sources.
 
         Args:
-            collection_name (str): The name of the collection to which the source will be assigned.
-            paths (List[str]): The filesystem path to assign, in the form
+            collection_name (str): The name of the collection to which the sources will be assigned.
+            paths (Optional[List[str]], optional): The filesystem path to assign, in the form
                 '/file/<filesystem-name>/...'. Only one path is supported per collection.
+                Mutually exclusive with `buckets`. Defaults to None.
+            buckets (Optional[List[str]], optional): A list of S3 bucket names to assign to
+                the collection. Mutually exclusive with `paths`. Defaults to None.
 
         Returns:
             SourceUpdateResponse: The response object indicating the result of the assignment.
@@ -661,8 +680,16 @@ class DIAdminClient(DIClient):
         Example Usage:
             ```python
             client = DIAdminClient(uri="http://example.com", username="admin", password="password")
+
+            # Assign S3 buckets
             response = client.assign_sources_to_collection(
                 collection_name="my_collection",
+                buckets=["bucket1", "bucket2"]
+            )
+
+            # Or assign a filesystem source
+            response = client.assign_sources_to_collection(
+                collection_name="my_fs_collection",
                 paths=["/file/fs1/docs"]
             )
             print(response)
@@ -673,26 +700,33 @@ class DIAdminClient(DIClient):
             # )
             ```
         Notes:
+            - Provide either `buckets` or `paths`, not both.
             - A collection can have either bucket sources or a filesystem source, not both.
-            - Filesystem sources are supported only for collections that use a metadata pipeline.
         """
         return CollectionAPI(
             session=self.authenticated_session
         ).assign_sources_to_collection(
-            collection_name=collection_name, paths=paths
+            collection_name=collection_name, paths=paths, buckets=buckets
         )
 
     @normalize_collection_argument_errors
     def unassign_sources_from_collection(
-        self, *, collection_name: str, paths: List[str]
+        self,
+        *,
+        collection_name: str,
+        paths: Optional[List[str]] = None,
+        buckets: Optional[List[str]] = None,
     ) -> SourceUpdateResponse:
         """
-        Unassigns the filesystem source from a specified collection.
+        Unassigns S3 bucket sources or a filesystem source from a specified collection.
 
         Args:
-            collection_name (str): The name of the collection from which the source will be unassigned.
-            paths (List[str]): The filesystem path to unassign. It must match the path
-                currently assigned to the collection.
+            collection_name (str): The name of the collection from which the sources will be unassigned.
+            paths (Optional[List[str]], optional): The filesystem path to unassign. It must match
+                the path currently assigned to the collection. Mutually exclusive with `buckets`.
+                Defaults to None.
+            buckets (Optional[List[str]], optional): A list of S3 bucket names to unassign from
+                the collection. Mutually exclusive with `paths`. Defaults to None.
 
         Returns:
             SourceUpdateResponse: The response object indicating the result of the unassignment.
@@ -700,8 +734,16 @@ class DIAdminClient(DIClient):
         Example Usage:
             ```python
             client = DIAdminClient(uri="http://example.com", username="admin", password="password")
+
+            # Unassign S3 buckets
             response = client.unassign_sources_from_collection(
                 collection_name="my_collection",
+                buckets=["bucket1", "bucket2"]
+            )
+
+            # Or unassign a filesystem source
+            response = client.unassign_sources_from_collection(
+                collection_name="my_fs_collection",
                 paths=["/file/fs1/docs"]
             )
             print(response)
@@ -711,11 +753,13 @@ class DIAdminClient(DIClient):
             #     message="..."
             # )
             ```
+        Notes:
+            - Provide either `buckets` or `paths`, not both.
         """
         return CollectionAPI(
             session=self.authenticated_session
         ).unassign_sources_from_collection(
-            collection_name=collection_name, paths=paths
+            collection_name=collection_name, paths=paths, buckets=buckets
         )
 
     @normalize_pipeline_argument_errors
